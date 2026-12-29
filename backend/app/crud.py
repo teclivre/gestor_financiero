@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract, or_, and_, text
+from sqlalchemy import func, extract, or_, and_, text, case
 from datetime import date, datetime, timedelta
 import calendar
 from decimal import Decimal, ROUND_HALF_UP
@@ -524,6 +524,7 @@ def get_budget_spending(db: Session, month: str = None):
         )
         .filter(
             models.Transaction.type == "expense",
+            models.Transaction.is_reimbursable != 1,
             models.Transaction.date >= first,
             models.Transaction.date <= last,
         )
@@ -607,6 +608,7 @@ def get_dashboard_summary(db: Session):
         db.query(func.coalesce(func.sum(models.Transaction.amount), 0))
         .filter(
             models.Transaction.type == "expense",
+            models.Transaction.is_reimbursable != 1,
             models.Transaction.date >= first_day,
             models.Transaction.date <= last_day,
         )
@@ -650,6 +652,7 @@ def get_expenses_by_category(db: Session, month: str = None):
         )
         .join(models.Transaction, models.Transaction.category_id == models.Category.id)
         .filter(models.Transaction.type == "expense")
+        .filter(models.Transaction.is_reimbursable != 1)
     )
     if month:
         year, m = month.split("-")
@@ -688,3 +691,283 @@ def add_months(d: date, n: int) -> date:
     month = month % 12 + 1
     day = min(d.day, calendar.monthrange(year, month)[1])
     return date(year, month, day)
+
+
+# =========================================================================
+# FASE 3: Caixinhas de Provisão (Despesas Sazonais / Anuais)
+# =========================================================================
+def get_provision_caixas(db: Session, status: str = None):
+    q = db.query(models.ProvisionCaixa).options(
+        joinedload(models.ProvisionCaixa.account)
+    )
+    if status:
+        q = q.filter(models.ProvisionCaixa.status == status)
+    return q.order_by(models.ProvisionCaixa.due_date.asc()).all()
+
+
+def create_provision_caixa(db: Session, data: schemas.ProvisionCaixaCreate):
+    db_obj = models.ProvisionCaixa(**data.model_dump())
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return _provision_with_suggestion(db, db_obj)
+
+
+def update_provision_caixa(db: Session, caixa_id: int, data: schemas.ProvisionCaixaCreate):
+    db_obj = db.query(models.ProvisionCaixa).filter(models.ProvisionCaixa.id == caixa_id).first()
+    if not db_obj:
+        return None
+    for field, value in data.model_dump().items():
+        setattr(db_obj, field, value)
+    db.commit()
+    db.refresh(db_obj)
+    return _provision_with_suggestion(db, db_obj)
+
+
+def delete_provision_caixa(db: Session, caixa_id: int) -> bool:
+    db_obj = db.query(models.ProvisionCaixa).filter(models.ProvisionCaixa.id == caixa_id).first()
+    if not db_obj:
+        return False
+    db.delete(db_obj)
+    db.commit()
+    return True
+
+
+def aportar_provision_caixa(db: Session, caixa_id: int, amount: Decimal):
+    """Adiciona um valor reservado à caixinha e cria um lançamento de saída na conta vinculada."""
+    db_obj = db.query(models.ProvisionCaixa).filter(models.ProvisionCaixa.id == caixa_id).first()
+    if not db_obj:
+        return None
+    db_obj.reserved_amount = (db_obj.reserved_amount or Decimal("0.00")) + amount
+    if db_obj.reserved_amount >= db_obj.target_amount:
+        db_obj.status = "liquidated"
+    db.commit()
+    db.refresh(db_obj)
+    return _provision_with_suggestion(db, db_obj)
+
+
+def liquidar_provision_caixa(db: Session, caixa_id: int):
+    """Marca a caixinha como liquidada (paga)."""
+    db_obj = db.query(models.ProvisionCaixa).filter(models.ProvisionCaixa.id == caixa_id).first()
+    if not db_obj:
+        return None
+    db_obj.status = "liquidated"
+    db.commit()
+    db.refresh(db_obj)
+    return _provision_with_suggestion(db, db_obj)
+
+
+def _provision_with_suggestion(db: Session, caixa: models.ProvisionCaixa):
+    """Calcula o aporte mensal sugerido com base nos meses restantes até o vencimento."""
+    today = date.today()
+    remaining = (caixa.target_amount or Decimal("0.00")) - (caixa.reserved_amount or Decimal("0.00"))
+    if remaining <= 0:
+        monthly = Decimal("0.00")
+    else:
+        # Meses cheios entre hoje e a data de vencimento
+        months_left = (caixa.due_date.year - today.year) * 12 + (caixa.due_date.month - today.month)
+        if caixa.due_date.day < today.day:
+            months_left -= 1
+        months_left = max(months_left, 1)
+        monthly = (remaining / months_left).quantize(Decimal("0.01"))
+    return schemas.ProvisionCaixaResponse(
+        id=caixa.id,
+        name=caixa.name,
+        target_amount=caixa.target_amount,
+        reserved_amount=caixa.reserved_amount,
+        due_date=caixa.due_date,
+        account_id=caixa.account_id,
+        status=caixa.status,
+        is_active=caixa.status == "active",
+        created_at=caixa.created_at,
+        monthly_suggested=monthly,
+    )
+
+
+# =========================================================================
+# FASE 3: Regras de categorização (importação)
+# =========================================================================
+def get_categorization_rules(db: Session, active_only: bool = True):
+    q = db.query(models.CategorizationRule).options(joinedload(models.CategorizationRule.category))
+    if active_only:
+        q = q.filter(models.CategorizationRule.is_active == True)
+    return q.order_by(models.CategorizationRule.keyword.asc()).all()
+
+
+def create_categorization_rule(db: Session, data: schemas.CategorizationRuleCreate):
+    db_obj = models.CategorizationRule(**data.model_dump())
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def update_categorization_rule(db: Session, rule_id: int, data: schemas.CategorizationRuleCreate):
+    db_obj = db.query(models.CategorizationRule).filter(models.CategorizationRule.id == rule_id).first()
+    if not db_obj:
+        return None
+    for field, value in data.model_dump().items():
+        setattr(db_obj, field, value)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def delete_categorization_rule(db: Session, rule_id: int) -> bool:
+    db_obj = db.query(models.CategorizationRule).filter(models.CategorizationRule.id == rule_id).first()
+    if not db_obj:
+        return False
+    db.delete(db_obj)
+    db.commit()
+    return True
+
+
+def apply_categorization_rules(db: Session, description: str):
+    """Retorna a categoria sugerida por regra para uma descrição, ou None."""
+    desc_upper = (description or "").upper()
+    rules = get_categorization_rules(db, active_only=True)
+    for r in rules:
+        if r.keyword.upper() in desc_upper:
+            return r.category_id
+    return None
+
+
+# =========================================================================
+# FASE 3: Importação de extrato (OFX / CSV) + Duplicidade
+# =========================================================================
+def create_import_job(db: Session, source: str, file_name: str = None):
+    db_obj = models.ImportJob(source=source, file_name=file_name, status="pending")
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def mark_import_job_synced(db: Session, job_id: int):
+    db_obj = db.query(models.ImportJob).filter(models.ImportJob.id == job_id).first()
+    if not db_obj:
+        return None
+    db_obj.status = "synced"
+    from datetime import datetime as _dt
+    db_obj.synced_at = _dt.utcnow()
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def detect_duplicates(db: Session, items: list):
+    """
+    Compara cada item importado com lançamentos existentes.
+    Duplicidade: mesma data (±1 dia), mesmo valor exato e descrição semelhante.
+    Retorna lista de (idx, reason) para itens duplicados.
+    """
+    duplicates = {}
+    if not items:
+        return duplicates
+
+    existing = db.query(models.Transaction).all()
+    for idx, it in enumerate(items):
+        it_date = it.get("date")
+        it_amount = it.get("amount")
+        it_desc = (it.get("description") or "").strip().lower()
+
+        for ex in existing:
+            # Tolerância de ±1 dia na data
+            date_diff = abs((it_date - ex.date).days) if it_date and ex.date else 999
+            if date_diff > 1:
+                continue
+            # Valor exato
+            if it_amount is not None and abs(float(it_amount) - float(ex.amount)) > 0.005:
+                continue
+            # Descrição semelhante (contém ou é contida)
+            ex_desc = (ex.description or "").strip().lower()
+            if it_desc and ex_desc and (it_desc in ex_desc or ex_desc in it_desc):
+                duplicates[idx] = f"Possível duplicata de #{ex.id} ({format_date_br(ex.date)})"
+                break
+    return duplicates
+
+
+def format_date_br(d: date) -> str:
+    return d.strftime("%d/%m/%Y")
+
+
+from sqlalchemy import case
+
+
+def case_when_received(amount_col, status_col):
+    return case((status_col == "received", amount_col), else_=Decimal("0.00"))
+
+
+# =========================================================================
+# FASE 3: Conciliação de reembolso
+# =========================================================================
+def get_reimbursement_summary(db: Session):
+    """Total a receber por pessoa/entidade."""
+    rows = (
+        db.query(
+            models.Transaction.reimbursement_person,
+            func.coalesce(func.sum(models.Transaction.amount), 0).label("total"),
+            func.coalesce(func.sum(
+                case_when_received(models.Transaction.amount, models.Transaction.reimbursement_status)
+            ), 0).label("received"),
+        )
+        .filter(
+            models.Transaction.is_reimbursable == 1,
+            models.Transaction.reimbursement_person.isnot(None),
+        )
+        .group_by(models.Transaction.reimbursement_person)
+        .all()
+    )
+    by_person = []
+    total_pending = Decimal("0.00")
+    total_received = Decimal("0.00")
+    for person, total, received in rows:
+        total = total or Decimal("0.00")
+        received = received or Decimal("0.00")
+        pending = total - received
+        total_pending += pending
+        total_received += received
+        by_person.append({
+            "person": person,
+            "total": total,
+            "received": received,
+            "pending": pending,
+        })
+    return schemas.ReimbursementSummary(
+        total_pending=total_pending,
+        total_received=total_received,
+        by_person=by_person,
+    )
+
+
+def mark_reimbursement_received(db: Session, transaction_id: int, received_at: date = None):
+    tx = db.query(models.Transaction).filter(models.Transaction.id == transaction_id).first()
+    if not tx:
+        return None
+    tx.reimbursement_status = "received"
+    from datetime import datetime as _dt
+    tx.reimbursed_at = received_at or _dt.utcnow().date()
+    db.commit()
+    db.refresh(tx)
+    return tx
+
+
+def get_reimbursable_transactions(db: Session, include_in_totals: bool = False):
+    """Retorna lançamentos reembolsáveis. Se include_in_totals=False, exclui dos totais principais."""
+    q = db.query(models.Transaction).options(
+        joinedload(models.Transaction.category)
+    ).filter(models.Transaction.is_reimbursable == 1)
+    return q.order_by(models.Transaction.date.desc(), models.Transaction.id.desc()).all()
+
+
+# =========================================================================
+# Utilitário
+# =========================================================================
+def add_months(d: date, n: int) -> date:
+    """Soma n meses a uma data, ajustando para o último dia válido do mês destino."""
+    month = d.month - 1 + n
+    year = d.year + month // 12
+    month = month % 12 + 1
+    day = min(d.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+

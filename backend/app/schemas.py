@@ -203,3 +203,109 @@ class DashboardSummary(BaseModel):
     # Fase 2
     next_bill_estimate: Decimal = Decimal("0.00")
     future_commitment_total: Decimal = Decimal("0.00")
+
+
+# =========================================================================
+# FASE 3: Caixinhas de Provisão (Despesas Sazonais / Anuais)
+# =========================================================================
+class ProvisionCaixaBase(BaseModel):
+    name: str
+    target_amount: Decimal
+    reserved_amount: Decimal = Decimal("0.00")
+    due_date: date
+    account_id: Optional[int] = None
+    status: str = "active"
+
+
+class ProvisionCaixaCreate(ProvisionCaixaBase):
+    pass
+
+
+class ProvisionCaixaResponse(ProvisionCaixaBase):
+    id: int
+    monthly_suggested: Decimal = Decimal("0.00")
+    is_active: bool
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProvisionCaixaAportar(BaseModel):
+    amount: Decimal
+
+
+# =========================================================================
+# FASE 3: Regras de categorização (importação)
+# =========================================================================
+class CategorizationRuleBase(BaseModel):
+    keyword: str
+    category_id: int
+    is_active: bool = True
+
+
+class CategorizationRuleCreate(CategorizationRuleBase):
+    pass
+
+
+class CategorizationRuleResponse(CategorizationRuleBase):
+    id: int
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+# =========================================================================
+# FASE 3: Importação de extrato (OFX / CSV)
+# =========================================================================
+class ImportItemPreview(BaseModel):
+    id: Optional[int] = None  # id temporário local da pré-visualização
+    date: date
+    description: str
+    amount: Decimal
+    type: str  # income | expense
+    category_id: Optional[int] = None
+    category_name: Optional[str] = None
+    suggested_category_id: Optional[int] = None
+    is_duplicate: bool = False
+    duplicate_reason: Optional[str] = None
+    selected: bool = True
+
+
+class ImportPreviewResponse(BaseModel):
+    job_id: int
+    source: str
+    file_name: Optional[str]
+    total_items: int
+    duplicates: int
+    items: List[ImportItemPreview]
+
+
+class ImportCommitRequest(BaseModel):
+    job_id: int
+    item_ids: List[int]  # ids dos itens selecionados para gravar
+
+
+# =========================================================================
+# FASE 3: Conciliação de reembolso
+# =========================================================================
+class ReimbursementSummary(BaseModel):
+    total_pending: Decimal = Decimal("0.00")
+    total_received: Decimal = Decimal("0.00")
+    by_person: list  # [{ person, pending, received }]
+
+
+class ReimbursementMarkReceived(BaseModel):
+    transaction_id: int
+    received_at: Optional[date] = None
+
+
+# =========================================================================
+# FASE 3: ImportJob
+# =========================================================================
+class ImportJobResponse(BaseModel):
+    id: int
+    source: str
+    file_name: Optional[str]
+    status: str
+    created_at: datetime
+    synced_at: Optional[datetime]
+    model_config = ConfigDict(from_attributes=True)
+

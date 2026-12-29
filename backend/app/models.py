@@ -64,6 +64,12 @@ class Transaction(Base):
     installment_number = Column(Integer, nullable=True)
     total_installments = Column(Integer, nullable=True)
 
+    # FASE 3: Conciliação de reembolso
+    is_reimbursable = Column(Integer, default=0)  # boolean
+    reimbursement_person = Column(String(120), nullable=True)
+    reimbursement_status = Column(String(20), default="none")  # none | pending | received
+    reimbursed_at = Column(DateTime(timezone=True), nullable=True)
+
     category = relationship("Category", back_populates="transactions")
     account = relationship("Account", back_populates="transactions")
     credit_card = relationship("CreditCard", back_populates="transactions")
@@ -73,6 +79,51 @@ class Transaction(Base):
         primaryjoin="foreign(Transaction.installment_group_id) == InstallmentGroup.id",
         remote_side="InstallmentGroup.id",
     )
+
+
+class ProvisionCaixa(Base):
+    __tablename__ = "provision_caixas"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(160), nullable=False)
+    target_amount = Column(Numeric(12, 2), nullable=False)
+    reserved_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    due_date = Column(Date, nullable=False)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    status = Column(String(20), default="active")  # active | liquidated | closed
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    account = relationship("Account", back_populates="provision_caixas")
+
+
+class CategorizationRule(Base):
+    __tablename__ = "categorization_rules"
+    id = Column(Integer, primary_key=True, index=True)
+    keyword = Column(String(160), nullable=False)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    category = relationship("Category")
+
+
+class ImportJob(Base):
+    __tablename__ = "import_jobs"
+    id = Column(Integer, primary_key=True, index=True)
+    source = Column(String(20), nullable=False)  # ofx | csv | manual
+    file_name = Column(String(260), nullable=True)
+    status = Column(String(20), default="pending")  # pending | synced | error
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    synced_at = Column(DateTime(timezone=True), nullable=True)
+
+
+# Relacionamentos adicionais
+Account.provision_caixas = relationship(
+    "ProvisionCaixa", back_populates="account", cascade="all, delete-orphan"
+)
+Category.categorization_rules = relationship(
+    "CategorizationRule", back_populates="category"
+)
 
 
 class InstallmentGroup(Base):

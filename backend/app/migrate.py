@@ -1,7 +1,7 @@
-"""Migrações idempotentes para o SQLite da Fase 2.
+"""Migrações idempotentes para o SQLite (Fases 1, 2 e 3).
 
 Roda ALTER TABLE / CREATE TABLE apenas se o objeto ainda não existir,
-garantindo que bancos já criados na Fase 1 sejam evoluídos sem apagar dados.
+garantindo que bancos já criados sejam evoluídos sem apagar dados.
 """
 from sqlalchemy import inspect, text
 from .database import engine
@@ -18,9 +18,9 @@ def _table_exists(inspector, table: str) -> bool:
 def run_migrations():
     inspector = inspect(engine)
 
-    # ------------------------------------------------------------------
-    # 1. Transações: colunas de parcelamento (se não existirem)
-    # ------------------------------------------------------------------
+    # =========================================================================
+    # FASE 1 / 2: Transações - colunas de parcelamento
+    # =========================================================================
     if _table_exists(inspector, "transactions"):
         with engine.begin() as conn:
             if not _column_exists(inspector, "transactions", "installment_group_id"):
@@ -39,9 +39,36 @@ def run_migrations():
                     text("ALTER TABLE transactions ADD COLUMN total_installments INTEGER")
                 )
 
-    # ------------------------------------------------------------------
-    # 2. Tabela installment_groups (grupos de parcelamento)
-    # ------------------------------------------------------------------
+            # FASE 3: campos de reembolso em transações
+            if not _column_exists(inspector, "transactions", "is_reimbursable"):
+                conn.execute(
+                    text(
+                        "ALTER TABLE transactions "
+                        "ADD COLUMN is_reimbursable INTEGER DEFAULT 0"
+                    )
+                )
+            if not _column_exists(inspector, "transactions", "reimbursement_person"):
+                conn.execute(
+                    text(
+                        "ALTER TABLE transactions "
+                        "ADD COLUMN reimbursement_person VARCHAR(120)"
+                    )
+                )
+            if not _column_exists(inspector, "transactions", "reimbursement_status"):
+                conn.execute(
+                    text(
+                        "ALTER TABLE transactions "
+                        "ADD COLUMN reimbursement_status VARCHAR(20) DEFAULT 'none'"
+                    )
+                )
+            if not _column_exists(inspector, "transactions", "reimbursed_at"):
+                conn.execute(
+                    text("ALTER TABLE transactions ADD COLUMN reimbursed_at DATETIME")
+                )
+
+    # =========================================================================
+    # FASE 2: Tabela installment_groups
+    # =========================================================================
     if not _table_exists(inspector, "installment_groups"):
         with engine.begin() as conn:
             conn.execute(
@@ -61,9 +88,9 @@ def run_migrations():
                 )
             )
 
-    # ------------------------------------------------------------------
-    # 3. Tabela budgets (orçamento mensal por categoria / envelopes)
-    # ------------------------------------------------------------------
+    # =========================================================================
+    # FASE 2: Tabela budgets
+    # =========================================================================
     if not _table_exists(inspector, "budgets"):
         with engine.begin() as conn:
             conn.execute(
@@ -72,7 +99,7 @@ def run_migrations():
                     CREATE TABLE budgets (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         category_id INTEGER NOT NULL REFERENCES categories(id),
-                        month VARCHAR(7) NOT NULL,  -- YYYY-MM
+                        month VARCHAR(7) NOT NULL,
                         limit_amount NUMERIC(12, 2) NOT NULL,
                         alert_pct INTEGER NOT NULL DEFAULT 80,
                         is_active INTEGER DEFAULT 1,
@@ -83,7 +110,6 @@ def run_migrations():
                 )
             )
 
-    # Índice único para orçamento (caso a tabela já exista sem a constraint)
     if _table_exists(inspector, "budgets"):
         with engine.begin() as conn:
             try:
@@ -94,5 +120,67 @@ def run_migrations():
                     )
                 )
             except Exception:
-                # SQLite pode não suportar CREATE INDEX IF NOT EXISTS em versões antigas
                 pass
+
+    # =========================================================================
+    # FASE 3: Tabela provision_caixas (caixinhas de provisão)
+    # =========================================================================
+    if not _table_exists(inspector, "provision_caixas"):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE provision_caixas (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name VARCHAR(160) NOT NULL,
+                        target_amount NUMERIC(12, 2) NOT NULL,
+                        reserved_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                        due_date DATE NOT NULL,
+                        account_id INTEGER REFERENCES accounts(id),
+                        status VARCHAR(20) NOT NULL DEFAULT 'active',
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+            )
+
+    # =========================================================================
+    # FASE 3: Tabela categorization_rules (regras de importação)
+    # =========================================================================
+    if not _table_exists(inspector, "categorization_rules"):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE categorization_rules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        keyword VARCHAR(160) NOT NULL,
+                        category_id INTEGER NOT NULL REFERENCES categories(id),
+                        is_active INTEGER DEFAULT 1,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(keyword)
+                    )
+                    """
+                )
+            )
+
+    # =========================================================================
+    # FASE 3: Tabela import_jobs (controle de importações pendentes/offline)
+    # =========================================================================
+    if not _table_exists(inspector, "import_jobs"):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE import_jobs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        source VARCHAR(20) NOT NULL,  -- ofx, csv, manual
+                        file_name VARCHAR(260),
+                        status VARCHAR(20) NOT NULL DEFAULT 'pending',  -- pending, synced, error
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        synced_at DATETIME
+                    )
+                    """
+                )
+            )
