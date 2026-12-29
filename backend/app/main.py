@@ -102,6 +102,18 @@ def create_card(card: schemas.CreditCardCreate, db: Session = Depends(get_db)):
     return crud.create_credit_card(db, card)
 
 
+@app.put("/api/credit-cards/{card_id}", response_model=schemas.CreditCardResponse)
+def update_card(
+    card_id: int,
+    card: schemas.CreditCardUpdate,
+    db: Session = Depends(get_db),
+):
+    db_card = crud.update_credit_card(db, card_id, card)
+    if not db_card:
+        raise HTTPException(status_code=404, detail="Cartão não encontrado")
+    return db_card
+
+
 # =========================================================================
 # Transações (Fase 1 + 2 + suporte a reembolso Fase 3)
 # =========================================================================

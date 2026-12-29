@@ -56,6 +56,15 @@ class CreditCardResponse(CreditCardBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CreditCardUpdate(BaseModel):
+    name: Optional[str] = None
+    last_four: Optional[str] = None
+    limit: Optional[Decimal] = None
+    closing_day: Optional[int] = None
+    due_day: Optional[int] = None
+    color: Optional[str] = None
+
+
 # ------------------------------------------------------------------
 # Transações (com suporte a parcelamento Fase 2)
 # ------------------------------------------------------------------

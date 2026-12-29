@@ -35,6 +35,7 @@ class NexoFinanceApp {
       cashflowDays: 30,
       online: navigator.onLine,
       syncPending: 0,
+      cardVisibility: {},  // card_id -> boolean (true = visível, false = mascarado)
     };
     this.chart = null;
     this.chartFuture = null;
@@ -59,6 +60,7 @@ class NexoFinanceApp {
     this.setupProvisionModal();
     this.setupImportModal();
     this.setupRuleModal();
+    this.setupCardModal();
     this.setView("dashboard");
 
     const today = new Date().toISOString().split("T")[0];
@@ -298,7 +300,13 @@ class NexoFinanceApp {
   renderMoney() {
     document.querySelectorAll("[data-money-raw]").forEach((el) => {
       const raw = parseFloat(el.dataset.moneyRaw);
-      el.textContent = this.state.privacy ? "R$ ••••" : formatMoney(raw);
+      const cardId = el.dataset.cardId;
+      const cardMasked = cardId && !this.state.cardVisibility[cardId];
+      if (this.state.privacy || cardMasked) {
+        el.textContent = "R$ ••••";
+      } else {
+        el.textContent = formatMoney(raw);
+      }
     });
   }
 
@@ -1510,6 +1518,80 @@ class NexoFinanceApp {
   }
 
   /* =========================================================================
+     Cartão de crédito: edição e toggle de visibilidade (correção bug)
+     ========================================================================= */
+  setupCardModal() {
+    const form = document.getElementById("cardForm");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {};
+      const name = document.getElementById("cardName").value.trim();
+      const lastFour = document.getElementById("cardLastFour").value.trim();
+      const limit = document.getElementById("cardLimit").value.replace(",", ".");
+      const closingDay = document.getElementById("cardClosingDay").value;
+      const dueDay = document.getElementById("cardDueDay").value;
+      const color = document.getElementById("cardColor").value;
+
+      if (name) payload.name = name;
+      if (lastFour) payload.last_four = lastFour;
+      if (limit) payload.limit = parseFloat(limit);
+      if (closingDay) payload.closing_day = parseInt(closingDay, 10);
+      if (dueDay) payload.due_day = parseInt(dueDay, 10);
+      if (color) payload.color = color;
+
+      const cardId = document.getElementById("cardId").value;
+      try {
+        await this._fetch(`/api/credit-cards/${cardId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        this.closeCardModal();
+        await this.loadData();
+        this.setView(this.state.view);
+      } catch (err) {
+        alert("Erro ao salvar cartão: " + err.message);
+      }
+    });
+  }
+
+  openCardModal(card) {
+    document.getElementById("cardForm").reset();
+    document.getElementById("cardId").value = card.id;
+    document.getElementById("cardName").value = card.name || "";
+    document.getElementById("cardLastFour").value = card.last_four || "";
+    document.getElementById("cardLimit").value = card.limit || "";
+    document.getElementById("cardClosingDay").value = card.closing_day || 10;
+    document.getElementById("cardDueDay").value = card.due_day || 20;
+    document.getElementById("cardColor").value = card.color || "#6366F1";
+    document.getElementById("cardModalTitle").textContent = "Editar cartão";
+
+    document.getElementById("cardModalOverlay").classList.remove("hidden");
+    document.getElementById("cardModal").classList.remove("hidden");
+  }
+
+  closeCardModal() {
+    document.getElementById("cardModalOverlay").classList.add("hidden");
+    document.getElementById("cardModal").classList.add("hidden");
+  }
+
+  editCard(card, event) {
+    if (event) event.stopPropagation();
+    this.openCardModal(card);
+  }
+
+  toggleCardVisibility(cardId, event) {
+    if (event) event.stopPropagation();
+    this.state.cardVisibility[cardId] = !this.state.cardVisibility[cardId];
+    this.renderMoney();
+    // Atualiza o ícone do olho no card específico
+    const eyeIcon = document.querySelector(`button[onclick*="toggleCardVisibility(${cardId}"] i`);
+    if (eyeIcon) {
+      eyeIcon.setAttribute("data-lucide", this.state.cardVisibility[cardId] ? "eye" : "eye-off");
+      lucide.createIcons({ nodes: [eyeIcon] });
+    }
+  }
+
+  /* =========================================================================
      FASE 2: Modal Orçamento (mantido)
      ========================================================================= */
   setupBudgetModal() {
@@ -1893,26 +1975,26 @@ class NexoFinanceApp {
         <div class="relative z-10">
           <div class="flex justify-between mb-1">
             <span class="text-xs text-slate-400">Limite</span>
-            <span class="text-xs text-slate-300 tabular-nums" data-money-raw="${limit}">${formatMoney(limit)}</span>
+            <span class="text-xs text-slate-300 tabular-nums" data-money-raw="${limit}" data-card-id="${card.id}">${formatMoney(limit)}</span>
           </div>
           <div class="w-full progress-track my-2">
             <div class="progress-fill" style="width:${pct}%; background:${pct > 80 ? "#F43F5E" : color}"></div>
           </div>
           <div class="flex justify-between mb-4">
             <span class="text-xs text-slate-400">Usado</span>
-            <span class="text-xs font-semibold text-slate-100 tabular-nums" data-money-raw="${used}">${formatMoney(used)}</span>
+            <span class="text-xs font-semibold text-slate-100 tabular-nums" data-money-raw="${used}" data-card-id="${card.id}">${formatMoney(used)}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-xs text-slate-400">Disponível</span>
-            <span class="text-xs font-semibold text-emerald-400 tabular-nums" data-money-raw="${avail}">${formatMoney(avail)}</span>
+            <span class="text-xs font-semibold text-emerald-400 tabular-nums" data-money-raw="${avail}" data-card-id="${card.id}">${formatMoney(avail)}</span>
           </div>
         </div>
 
         <div class="absolute top-4 right-4 z-10 flex gap-1.5">
-          <button onclick="app.editTransaction(null)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Detalhes">
+          <button onclick="app.toggleCardVisibility(${card.id}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Mostrar / ocultar dados do cartão">
             <i data-lucide="eye" class="w-4 h-4"></i>
           </button>
-          <button onclick="app.openModal()" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Editar cartão">
+          <button onclick="app.editCard(${JSON.stringify(card).replace(/'/g, "\\'")}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Editar cartão">
             <i data-lucide="pencil" class="w-4 h-4"></i>
           </button>
         </div>

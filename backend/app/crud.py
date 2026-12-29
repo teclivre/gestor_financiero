@@ -52,6 +52,18 @@ def create_credit_card(db: Session, card: schemas.CreditCardCreate):
     return db_obj
 
 
+def update_credit_card(db: Session, card_id: int, data: schemas.CreditCardUpdate):
+    db_obj = db.query(models.CreditCard).filter(models.CreditCard.id == card_id).first()
+    if not db_obj:
+        return None
+    update_data = data.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_obj, field, value)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
 # =========================================================================
 # Transações (Fase 1 + suporte a parcelamento Fase 2)
 # =========================================================================
