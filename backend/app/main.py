@@ -114,6 +114,14 @@ def update_card(
     return db_card
 
 
+@app.delete("/api/credit-cards/{card_id}")
+def delete_card(card_id: int, db: Session = Depends(get_db)):
+    ok = crud.delete_credit_card(db, card_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Cartão não encontrado")
+    return {"ok": True}
+
+
 # =========================================================================
 # Transações (Fase 1 + 2 + suporte a reembolso Fase 3)
 # =========================================================================

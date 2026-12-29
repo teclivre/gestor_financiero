@@ -61,6 +61,7 @@ class NexoFinanceApp {
     this.setupImportModal();
     this.setupRuleModal();
     this.setupCardModal();
+    this.setupCardCreateModal();
     this.setView("dashboard");
 
     const today = new Date().toISOString().split("T")[0];
@@ -678,6 +679,7 @@ class NexoFinanceApp {
       this.renderRecent(recent);
       this.renderProvisionSummary();
       this.renderReimbursementSummary();
+      this.renderMoney();
     } catch (err) {
       console.error(err);
     }
@@ -1574,21 +1576,83 @@ class NexoFinanceApp {
     document.getElementById("cardModal").classList.add("hidden");
   }
 
-  editCard(card, event) {
+  openCardEditModal(cardId, event) {
     if (event) event.stopPropagation();
-    this.openCardModal(card);
+    const card = this.state.cards.find((c) => c.id === cardId);
+    if (!card) return;
+    document.getElementById("cardForm").reset();
+    document.getElementById("cardId").value = card.id;
+    document.getElementById("cardName").value = card.name || "";
+    document.getElementById("cardLastFour").value = card.last_four || "";
+    document.getElementById("cardLimit").value = card.limit || "";
+    document.getElementById("cardClosingDay").value = card.closing_day || 10;
+    document.getElementById("cardDueDay").value = card.due_day || 20;
+    document.getElementById("cardColor").value = card.color || "#6366F1";
+    document.getElementById("cardModalTitle").textContent = "Editar cartão";
+
+    document.getElementById("cardModalOverlay").classList.remove("hidden");
+    document.getElementById("cardModal").classList.remove("hidden");
+  }
+
+  closeCardModal() {
+    document.getElementById("cardModalOverlay").classList.add("hidden");
+    document.getElementById("cardModal").classList.add("hidden");
+  }
+
+  async deleteCard(cardId, event) {
+    if (event) event.stopPropagation();
+    if (!confirm("Deseja mesmo excluir este cartão? Essa ação não pode ser desfeita.")) return;
+    try {
+      await this._fetch(`/api/credit-cards/${cardId}`, { method: "DELETE" });
+      await this.loadData();
+      this.setView(this.state.view);
+    } catch (err) {
+      alert("Erro ao excluir cartão: " + err.message);
+    }
   }
 
   toggleCardVisibility(cardId, event) {
     if (event) event.stopPropagation();
     this.state.cardVisibility[cardId] = !this.state.cardVisibility[cardId];
     this.renderMoney();
-    // Atualiza o ícone do olho no card específico
-    const eyeIcon = document.querySelector(`button[onclick*="toggleCardVisibility(${cardId}"] i`);
-    if (eyeIcon) {
-      eyeIcon.setAttribute("data-lucide", this.state.cardVisibility[cardId] ? "eye" : "eye-off");
-      lucide.createIcons({ nodes: [eyeIcon] });
-    }
+  }
+
+  /* =========================================================================
+     Cartão de crédito: criação de novo cartão
+     ========================================================================= */
+  setupCardCreateModal() {
+    const form = document.getElementById("cardCreateForm");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById("cardCreateName").value.trim(),
+        last_four: document.getElementById("cardCreateLastFour").value.trim(),
+        limit: parseFloat(document.getElementById("cardCreateLimit").value.replace(",", ".")),
+        closing_day: parseInt(document.getElementById("cardCreateClosingDay").value, 10) || 10,
+        due_day: parseInt(document.getElementById("cardCreateDueDay").value, 10) || 20,
+        color: document.getElementById("cardCreateColor").value,
+      };
+      try {
+        await this._fetch("/api/credit-cards", { method: "POST", body: JSON.stringify(payload) });
+        this.closeCardCreateModal();
+        await this.loadData();
+        this.setView(this.state.view);
+      } catch (err) {
+        alert("Erro ao criar cartão: " + err.message);
+      }
+    });
+  }
+
+  openCardCreateModal() {
+    document.getElementById("cardCreateForm").reset();
+    document.getElementById("cardCreateModalTitle").textContent = "Novo cartão de crédito";
+    document.getElementById("cardCreateModalOverlay").classList.remove("hidden");
+    document.getElementById("cardCreateModal").classList.remove("hidden");
+  }
+
+  closeCardCreateModal() {
+    document.getElementById("cardCreateModalOverlay").classList.add("hidden");
+    document.getElementById("cardCreateModal").classList.add("hidden");
   }
 
   /* =========================================================================
@@ -1956,6 +2020,7 @@ class NexoFinanceApp {
       const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
       const avail = limit - used;
       const color = card.color || "#6366F1";
+      const isVisible = this.state.cardVisibility[card.id] === true;
 
       const el = document.createElement("div");
       el.className = "banking-card p-5 rounded-2xl border border-[#334155] relative overflow-hidden group";
@@ -1975,27 +2040,30 @@ class NexoFinanceApp {
         <div class="relative z-10">
           <div class="flex justify-between mb-1">
             <span class="text-xs text-slate-400">Limite</span>
-            <span class="text-xs text-slate-300 tabular-nums" data-money-raw="${limit}" data-card-id="${card.id}">${formatMoney(limit)}</span>
+            <span class="text-xs text-slate-300 tabular-nums" data-money-raw="${limit}" data-card-id="${card.id}">${isVisible ? formatMoney(limit) : "R$ ••••"}</span>
           </div>
           <div class="w-full progress-track my-2">
             <div class="progress-fill" style="width:${pct}%; background:${pct > 80 ? "#F43F5E" : color}"></div>
           </div>
           <div class="flex justify-between mb-4">
             <span class="text-xs text-slate-400">Usado</span>
-            <span class="text-xs font-semibold text-slate-100 tabular-nums" data-money-raw="${used}" data-card-id="${card.id}">${formatMoney(used)}</span>
+            <span class="text-xs font-semibold text-slate-100 tabular-nums" data-money-raw="${used}" data-card-id="${card.id}">${isVisible ? formatMoney(used) : "R$ ••••"}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-xs text-slate-400">Disponível</span>
-            <span class="text-xs font-semibold text-emerald-400 tabular-nums" data-money-raw="${avail}" data-card-id="${card.id}">${formatMoney(avail)}</span>
+            <span class="text-xs font-semibold text-emerald-400 tabular-nums" data-money-raw="${avail}" data-card-id="${card.id}">${isVisible ? formatMoney(avail) : "R$ ••••"}</span>
           </div>
         </div>
 
         <div class="absolute top-4 right-4 z-10 flex gap-1.5">
           <button onclick="app.toggleCardVisibility(${card.id}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Mostrar / ocultar dados do cartão">
-            <i data-lucide="eye" class="w-4 h-4"></i>
+            <i data-lucide="${isVisible ? 'eye' : 'eye-off'}" class="w-4 h-4"></i>
           </button>
-          <button onclick="app.editCard(${JSON.stringify(card).replace(/'/g, "\\'")}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Editar cartão">
+          <button onclick="app.openCardEditModal(${card.id}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white transition" title="Editar cartão">
             <i data-lucide="pencil" class="w-4 h-4"></i>
+          </button>
+          <button onclick="app.deleteCard(${card.id}, event)" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-coral-400 transition" title="Excluir cartão">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
         </div>
       `;

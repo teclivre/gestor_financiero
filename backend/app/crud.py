@@ -64,6 +64,15 @@ def update_credit_card(db: Session, card_id: int, data: schemas.CreditCardUpdate
     return db_obj
 
 
+def delete_credit_card(db: Session, card_id: int) -> bool:
+    db_obj = db.query(models.CreditCard).filter(models.CreditCard.id == card_id).first()
+    if not db_obj:
+        return False
+    db.delete(db_obj)
+    db.commit()
+    return True
+
+
 # =========================================================================
 # Transações (Fase 1 + suporte a parcelamento Fase 2)
 # =========================================================================

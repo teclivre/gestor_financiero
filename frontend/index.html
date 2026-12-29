@@ -303,7 +303,7 @@
           <h2 class="text-lg font-bold text-slate-100">Cartões de Crédito</h2>
           <p class="text-sm text-slate-500">Limite, fatura e progresso de uso</p>
         </div>
-        <button onclick="app.openModal()" class="p-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-500/30">
+        <button onclick="app.openCardCreateModal()" class="p-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-500/30">
           <i data-lucide="plus" class="w-5 h-5"></i>
         </button>
       </div>
@@ -479,6 +479,7 @@
   <div id="importModalOverlay" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-sm transition-opacity" onclick="app.closeImportModal()"></div>
   <div id="ruleModalOverlay" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-sm transition-opacity" onclick="app.closeRuleModal()"></div>
 <div id="cardModalOverlay" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-sm transition-opacity" onclick="app.closeCardModal()"></div>
+<div id="cardCreateModalOverlay" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-sm transition-opacity" onclick="app.closeCardCreateModal()"></div>
 
   <!-- ===== MODAL: NOVO LANÇAMENTO / PARCELAMENTO ===== -->
   <div id="modal" class="fixed bottom-0 left-0 right-0 z-[70] hidden bg-[#1E293B] border-t border-[#334155] rounded-t-3xl shadow-2xl flex flex-col max-h-[92vh]">
@@ -911,6 +912,63 @@
 
     <div class="p-5 border-t border-[#334155]">
       <button type="submit" form="cardForm" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-500/30 active:scale-95">Salvar alterações</button>
+    </div>
+  </div>
+
+  <!-- ===== MODAL: CRIAR NOVO CARTÃO ===== -->
+  <div id="cardCreateModal" class="fixed bottom-0 left-0 right-0 z-[70] hidden bg-[#1E293B] border-t border-[#334155] rounded-t-3xl shadow-2xl flex flex-col max-h-[92vh]">
+    <div class="p-5 border-b border-[#334155] flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-xs">💳</div>
+        <h3 id="cardCreateModalTitle" class="text-base font-semibold text-slate-100">Novo cartão de crédito</h3>
+      </div>
+      <button onclick="app.closeCardCreateModal()" class="p-2 hover:bg-[#334155] rounded-xl transition">
+        <i data-lucide="x" class="w-5 h-5 text-slate-400"></i>
+      </button>
+    </div>
+
+    <form id="cardCreateForm" class="p-5 space-y-4 flex-1 overflow-y-auto">
+      <div class="flex flex-col gap-2">
+        <label class="text-xs font-medium text-slate-400">Nome do cartão</label>
+        <input type="text" id="cardCreateName" placeholder="Ex: Cartão Principal" required
+               class="bg-[#0B1120] border border-[#334155] rounded-2xl px-4 py-3.5 text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none transition" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-medium text-slate-400">Últimos 4 dígitos</label>
+          <input type="text" id="cardCreateLastFour" maxlength="4" placeholder="1234" required
+                 class="bg-[#0B1120] border border-[#334155] rounded-2xl px-4 py-3.5 text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none transition" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-medium text-slate-400">Limite (R$)</label>
+          <input type="number" id="cardCreateLimit" step="0.01" min="0" required
+                 class="bg-[#0B1120] border border-[#334155] rounded-2xl px-4 py-3.5 text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none transition" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-medium text-slate-400">Dia de fechamento</label>
+          <input type="number" id="cardCreateClosingDay" step="1" min="1" max="31" value="10"
+                 class="bg-[#0B1120] border border-[#334155] rounded-2xl px-4 py-3.5 text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none transition" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-medium text-slate-400">Dia de vencimento</label>
+          <input type="number" id="cardCreateDueDay" step="1" min="1" max="31" value="20"
+                 class="bg-[#0B1120] border border-[#334155] rounded-2xl px-4 py-3.5 text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none transition" />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <label class="text-xs font-medium text-slate-400">Cor</label>
+        <input type="color" id="cardCreateColor" value="#6366F1"
+               class="w-full h-10 rounded-2xl border-0 bg-transparent cursor-pointer" />
+      </div>
+    </form>
+
+    <div class="p-5 border-t border-[#334155]">
+      <button type="submit" form="cardCreateForm" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-500/30 active:scale-95">Criar cartão</button>
     </div>
   </div>
 
